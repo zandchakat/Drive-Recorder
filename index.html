@@ -24,7 +24,7 @@
         <div id="vehIcon" class="w-10 h-10 shrink-0 rounded-full bg-white/20 flex items-center justify-center font-bold text-lg">🚗</div>
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
-            <select id="vehicleSelect" onchange="renderAll()" class="bg-transparent font-semibold text-base focus:outline-none truncate max-w-[160px]">
+            <select id="vehicleSelect" onchange="handleVehicleChange()" class="bg-transparent font-semibold text-base focus:outline-none truncate max-w-[160px]">
               <option value="VEH-001" class="text-gray-900">Corolla Cross</option>
             </select>
             <button onclick="openModal('vehicleModal')" title="เพิ่มรถใหม่" class="text-[11px] bg-white/20 hover:bg-white/30 px-2 py-0.5 rounded-full font-medium shrink-0 active:scale-95">
@@ -73,13 +73,45 @@
       </div>
 
       <div class="bg-white rounded-xl p-4 shadow-sm">
-        <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center justify-between mb-2.5">
           <h2 class="text-sm font-bold text-gray-500 uppercase">ค่าใช้จ่ายรายเดือน (THB)</h2>
-          <div class="flex items-center gap-2 text-[11px] text-gray-500">
-            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block"></span>พลังงาน</span>
-            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-stone-500 inline-block"></span>ซ่อม/อื่นๆ</span>
-          </div>
+          <button type="button" onclick="toggleSubCategoryBox()" class="text-[11px] text-teal-700 font-medium bg-teal-50 px-2 py-1 rounded-md active:scale-95">
+            กรองหมวดย่อย <span id="subCatArrow">▾</span>
+          </button>
         </div>
+
+        <!-- Main Type Checkboxes -->
+        <div class="flex flex-wrap items-center gap-3 pb-3 mb-3 border-b border-gray-100 text-xs">
+          <label class="flex items-center gap-1.5 cursor-pointer select-none">
+            <input type="checkbox" id="chkEnergy" checked onchange="toggleMainFilter('energy', this.checked)" class="w-4 h-4 accent-amber-500 rounded" />
+            <span class="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block"></span>
+            <span class="text-gray-700 font-medium">พลังงาน</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer select-none">
+            <input type="checkbox" id="chkService" checked onchange="toggleMainFilter('service', this.checked)" class="w-4 h-4 accent-stone-600 rounded" />
+            <span class="w-2.5 h-2.5 rounded-sm bg-stone-600 inline-block"></span>
+            <span class="text-gray-700 font-medium">ซ่อมบำรุง</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer select-none">
+            <input type="checkbox" id="chkExpense" checked onchange="toggleMainFilter('expense', this.checked)" class="w-4 h-4 accent-sky-500 rounded" />
+            <span class="w-2.5 h-2.5 rounded-sm bg-sky-500 inline-block"></span>
+            <span class="text-gray-700 font-medium">ค่าใช้จ่ายทั่วไป</span>
+          </label>
+        </div>
+
+        <!-- Collapsible Sub-Category Checkboxes -->
+        <div id="subCategoryBox" class="hidden bg-gray-50 rounded-lg p-3 mb-3 border border-gray-200/80 space-y-2">
+          <div class="flex items-center justify-between text-[11px] text-gray-500">
+            <span>เลือกรายการที่ต้องการรวมในกราฟ</span>
+            <div class="space-x-2">
+              <button type="button" onclick="setAllSubCategories(true)" class="text-teal-700 font-semibold">เลือกทั้งหมด</button>
+              <span>·</span>
+              <button type="button" onclick="setAllSubCategories(false)" class="text-gray-500 font-semibold">ล้างทั้งหมด</button>
+            </div>
+          </div>
+          <div id="subCategoryList" class="grid grid-cols-2 gap-1.5 text-xs"></div>
+        </div>
+
         <div id="monthlyChart" class="space-y-3"></div>
       </div>
     </div>
@@ -306,13 +338,29 @@
 <script>
   let API_URL = localStorage.getItem('carlog_api_url') || '';
   let entryMode = 'fuel';
-  let editingItem = null; // เก็บข้อมูลรายการที่กำลังแก้ไข
+  let editingItem = null;
+  let expandedRecordId = null; // เก็บ ID ของการ์ดใน History ที่กำลังถูกคลิกเปิดปุ่มแก้ไข/ลบ
+  let reportFilters = {
+    energy: true,
+    service: true,
+    expense: true,
+    excludedCategories: new Set()
+  };
+
   let state = {
     vehicles: [{ Vehicle_ID: 'VEH-001', Name: 'Corolla Cross', Model: 'Corolla Cross', Fuel_Type: 'ICE_Hybrid', Current_Odometer: 194094 }],
     energyLogs: [],
     expenses: []
   };
   let parsedImportData = null;
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
 
   window.addEventListener('DOMContentLoaded', () => {
     if (!API_URL) {
@@ -354,9 +402,14 @@
     }
   }
 
+  function handleVehicleChange() {
+    expandedRecordId = null;
+    renderAll();
+  }
+
   function populateVehicles(selectedId) {
     const sel = document.getElementById('vehicleSelect');
-    sel.innerHTML = state.vehicles.map(v => `<option value="${v.Vehicle_ID}" class="text-gray-900">${v.Name}</option>`).join('');
+    sel.innerHTML = state.vehicles.map(v => `<option value="${escapeHtml(v.Vehicle_ID)}" class="text-gray-900">${escapeHtml(v.Name)}</option>`).join('');
     if (selectedId && state.vehicles.some(v => v.Vehicle_ID === selectedId)) {
       sel.value = selectedId;
     }
@@ -376,6 +429,16 @@
     if (currentVal && (currentVal === 'ALL' || sortedYears.includes(Number(currentVal)))) {
       sel.value = currentVal;
     }
+  }
+
+  function toggleTimelineActions(recordId) {
+    expandedRecordId = (expandedRecordId === recordId) ? null : recordId;
+    const vid = document.getElementById('vehicleSelect').value;
+    const veh = state.vehicles.find(v => v.Vehicle_ID === vid) || state.vehicles[0];
+    const logs = state.energyLogs.filter(x => x.Vehicle_ID === vid).map(x => ({ ...x, _kind: 'energy' }));
+    const exps = state.expenses.filter(x => x.Vehicle_ID === vid).map(x => ({ ...x, _kind: 'expense' }));
+    const merged = [...logs, ...exps].sort((a, b) => new Date(b.Date) - new Date(a.Date));
+    renderTimeline(merged, veh);
   }
 
   function renderAll() {
@@ -434,7 +497,9 @@
         const d = new Date(item.Date);
         const dateStr = isNaN(d) ? item.Date : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' });
         const costStr = Number(item.Total_Cost || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        const recordId = item._kind === 'energy' ? item.Log_ID : item.Exp_ID;
+        const recordId = String(item._kind === 'energy' ? item.Log_ID : item.Exp_ID);
+        const isExpanded = expandedRecordId === recordId;
+        const safeId = escapeHtml(recordId);
 
         if (item._kind === 'energy') {
           const isEv = String(item.Energy_Type).toLowerCase().includes('dc') || String(item.Energy_Type).toLowerCase().includes('ac') || Number(item.Batt_End) > 0;
@@ -444,62 +509,102 @@
           const volText = Number(item.Volume) > 0 ? ` · ${Number(item.Volume).toFixed(2)} ${unit}` : '';
 
           html += `
-            <div class="relative bg-white p-3.5 rounded-xl shadow-sm">
+            <div onclick="toggleTimelineActions('${safeId}')" class="relative bg-white p-3.5 rounded-xl shadow-sm cursor-pointer transition-all ${isExpanded ? 'ring-2 ring-teal-500/40' : 'active:scale-[0.99]'}">
               <div class="absolute -left-11 top-3.5 w-9 h-9 rounded-full ${isEv ? 'bg-emerald-500' : 'bg-amber-500'} text-white flex items-center justify-center shadow text-sm">
                 ${isEv ? '⚡' : '⛽'}
               </div>
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0">
-                  <div class="font-bold text-gray-800 text-sm truncate">${item.Energy_Type}</div>
+                  <div class="font-bold text-gray-800 text-sm truncate">${escapeHtml(item.Energy_Type)}</div>
                   <div class="text-xs text-gray-500 mt-0.5">${Number(item.Odometer).toLocaleString()} km${effText}${volText}</div>
-                  ${item.Station || item.Notes ? `<div class="text-[11px] text-gray-400 mt-0.5 truncate">${[item.Station, item.Notes].filter(Boolean).join(' · ')}</div>` : ''}
+                  ${item.Station || item.Notes ? `<div class="text-[11px] text-gray-400 mt-0.5 truncate">${escapeHtml([item.Station, item.Notes].filter(Boolean).join(' · '))}</div>` : ''}
                 </div>
                 <div class="text-right shrink-0">
                   <div class="font-bold text-gray-900 text-sm">THB ${costStr}</div>
                   <div class="text-xs text-gray-400 mt-0.5">${dateStr}</div>
                 </div>
               </div>
-              <div class="flex justify-end gap-2 mt-2 pt-2 border-t border-gray-100">
-                <button onclick="openEditModal('energy', '${recordId}')" class="text-[11px] px-2.5 py-1 rounded-md bg-gray-100 text-gray-700 hover:bg-teal-50 hover:text-teal-700 font-medium active:scale-95">
-                  ✏️ แก้ไข
-                </button>
-                <button onclick="deleteRecord('energy', '${recordId}')" class="text-[11px] px-2.5 py-1 rounded-md bg-red-50 text-red-600 hover:bg-red-100 font-medium active:scale-95">
-                  🗑️ ลบ
-                </button>
-              </div>
+              ${isExpanded ? `
+                <div class="flex justify-end gap-2 mt-2.5 pt-2.5 border-t border-gray-100">
+                  <button onclick="event.stopPropagation(); openEditModal('energy', '${safeId}')" class="text-xs px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-teal-50 hover:text-teal-700 font-medium active:scale-95">
+                    ✏️ แก้ไข
+                  </button>
+                  <button onclick="event.stopPropagation(); deleteRecord('energy', '${safeId}')" class="text-xs px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 font-medium active:scale-95">
+                    🗑️ ลบ
+                  </button>
+                </div>
+              ` : ''}
             </div>
           `;
         } else {
           html += `
-            <div class="relative bg-white p-3.5 rounded-xl shadow-sm">
+            <div onclick="toggleTimelineActions('${safeId}')" class="relative bg-white p-3.5 rounded-xl shadow-sm cursor-pointer transition-all ${isExpanded ? 'ring-2 ring-teal-500/40' : 'active:scale-[0.99]'}">
               <div class="absolute -left-11 top-3.5 w-9 h-9 rounded-full bg-stone-600 text-white flex items-center justify-center shadow text-sm">
                 🔧
               </div>
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0">
-                  <div class="font-bold text-gray-800 text-sm truncate">${item.Category}</div>
-                  <div class="text-xs text-gray-500 mt-0.5">${Number(item.Odometer).toLocaleString()} km ${item.Location ? '· ' + item.Location : ''}</div>
-                  ${item.Notes ? `<div class="text-[11px] text-gray-400 mt-0.5 truncate">${item.Notes}</div>` : ''}
+                  <div class="font-bold text-gray-800 text-sm truncate">${escapeHtml(item.Category)}</div>
+                  <div class="text-xs text-gray-500 mt-0.5">${Number(item.Odometer).toLocaleString()} km ${item.Location ? '· ' + escapeHtml(item.Location) : ''}</div>
+                  ${item.Notes ? `<div class="text-[11px] text-gray-400 mt-0.5 truncate">${escapeHtml(item.Notes)}</div>` : ''}
                 </div>
                 <div class="text-right shrink-0">
                   <div class="font-bold text-gray-900 text-sm">THB ${costStr}</div>
                   <div class="text-xs text-gray-400 mt-0.5">${dateStr}</div>
                 </div>
               </div>
-              <div class="flex justify-end gap-2 mt-2 pt-2 border-t border-gray-100">
-                <button onclick="openEditModal('expense', '${recordId}')" class="text-[11px] px-2.5 py-1 rounded-md bg-gray-100 text-gray-700 hover:bg-teal-50 hover:text-teal-700 font-medium active:scale-95">
-                  ✏️ แก้ไข
-                </button>
-                <button onclick="deleteRecord('expense', '${recordId}')" class="text-[11px] px-2.5 py-1 rounded-md bg-red-50 text-red-600 hover:bg-red-100 font-medium active:scale-95">
-                  🗑️ ลบ
-                </button>
-              </div>
+              ${isExpanded ? `
+                <div class="flex justify-end gap-2 mt-2.5 pt-2.5 border-t border-gray-100">
+                  <button onclick="event.stopPropagation(); openEditModal('expense', '${safeId}')" class="text-xs px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-teal-50 hover:text-teal-700 font-medium active:scale-95">
+                    ✏️ แก้ไข
+                  </button>
+                  <button onclick="event.stopPropagation(); deleteRecord('expense', '${safeId}')" class="text-xs px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 font-medium active:scale-95">
+                    🗑️ ลบ
+                  </button>
+                </div>
+              ` : ''}
             </div>
           `;
         }
       });
     }
     container.innerHTML = html;
+  }
+
+  // Monthly Expense Filter Handlers
+  function toggleSubCategoryBox() {
+    const box = document.getElementById('subCategoryBox');
+    const isHidden = box.classList.toggle('hidden');
+    document.getElementById('subCatArrow').textContent = isHidden ? '▾' : '▴';
+  }
+
+  function toggleMainFilter(type, checked) {
+    reportFilters[type] = checked;
+    renderAll();
+  }
+
+  function toggleSubCategory(catKey, checked) {
+    if (checked) {
+      reportFilters.excludedCategories.delete(catKey);
+    } else {
+      reportFilters.excludedCategories.add(catKey);
+    }
+    renderAll();
+  }
+
+  function setAllSubCategories(selectAll) {
+    if (selectAll) {
+      reportFilters.excludedCategories.clear();
+    } else {
+      document.querySelectorAll('#subCategoryList input[type="checkbox"]').forEach(cb => {
+        reportFilters.excludedCategories.add(cb.dataset.cat);
+      });
+    }
+    renderAll();
+  }
+
+  function getExpenseMainType(item) {
+    return String(item.Record_Type).toLowerCase() === 'expense' ? 'expense' : 'service';
   }
 
   function renderReports(logs, exps, veh) {
@@ -536,19 +641,68 @@
       </div>
     `;
 
-    // สร้างกราฟค่าใช้จ่ายรายเดือน
+    // รวบรวมหมวดหมู่ย่อยทั้งหมดในช่วงเวลาที่เลือก
+    const subCatsMap = new Map();
+    fLogs.forEach(x => {
+      const label = x.Energy_Type || 'พลังงาน';
+      subCatsMap.set(label, { label, mainType: 'energy' });
+    });
+    fExps.forEach(x => {
+      const mType = getExpenseMainType(x);
+      const label = x.Category || (mType === 'expense' ? 'ค่าใช้จ่ายทั่วไป' : 'ซ่อมบำรุง');
+      subCatsMap.set(label, { label, mainType: mType });
+    });
+
+    const subCatListEl = document.getElementById('subCategoryList');
+    if (subCatsMap.size === 0) {
+      subCatListEl.innerHTML = `<div class="col-span-2 text-gray-400 text-[11px]">ไม่มีหมวดหมู่ย่อย</div>`;
+    } else {
+      subCatListEl.innerHTML = Array.from(subCatsMap.values()).map(cat => {
+        const isMainEnabled = reportFilters[cat.mainType];
+        const isChecked = isMainEnabled && !reportFilters.excludedCategories.has(cat.label);
+        const dotColor = cat.mainType === 'energy' ? 'bg-amber-500' : (cat.mainType === 'service' ? 'bg-stone-600' : 'bg-sky-500');
+        return `
+          <label class="flex items-center gap-1.5 bg-white px-2 py-1.5 rounded border border-gray-200/70 truncate ${!isMainEnabled ? 'opacity-40' : 'cursor-pointer'}">
+            <input type="checkbox" data-cat="${escapeHtml(cat.label)}" ${isChecked ? 'checked' : ''} ${!isMainEnabled ? 'disabled' : ''}
+              onchange="toggleSubCategory(this.dataset.cat, this.checked)" class="w-3.5 h-3.5 accent-teal-600 shrink-0" />
+            <span class="w-2 h-2 rounded-full ${dotColor} shrink-0"></span>
+            <span class="truncate text-gray-700">${escapeHtml(cat.label)}</span>
+          </label>
+        `;
+      }).join('');
+    }
+
+    // สร้างกราฟค่าใช้จ่ายรายเดือนตามรายการที่ติ๊กเลือก
     const monthlyMap = {};
-    const addToMonth = (dateVal, type, cost) => {
+    const ensureMonth = (dateVal) => {
       const d = new Date(dateVal);
-      if (isNaN(d)) return;
+      if (isNaN(d)) return null;
       const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const label = d.toLocaleDateString('th-TH', { month: 'short', year: 'numeric' });
-      if (!monthlyMap[ym]) monthlyMap[ym] = { ym, label, energy: 0, expense: 0 };
-      monthlyMap[ym][type] += (Number(cost) || 0);
+      if (!monthlyMap[ym]) monthlyMap[ym] = { ym, label, energy: 0, service: 0, expense: 0 };
+      return monthlyMap[ym];
     };
 
-    fLogs.forEach(x => addToMonth(x.Date, 'energy', x.Total_Cost));
-    fExps.forEach(x => addToMonth(x.Date, 'expense', x.Total_Cost));
+    // สร้างโครงเดือนทั้งหมดก่อน เพื่อให้เห็นเดือนที่ยอดเป็น 0 เมื่อติ๊กออกบางหมวด
+    [...fLogs, ...fExps].forEach(x => ensureMonth(x.Date));
+
+    if (reportFilters.energy) {
+      fLogs.forEach(x => {
+        const cat = x.Energy_Type || 'พลังงาน';
+        if (reportFilters.excludedCategories.has(cat)) return;
+        const m = ensureMonth(x.Date);
+        if (m) m.energy += (Number(x.Total_Cost) || 0);
+      });
+    }
+
+    fExps.forEach(x => {
+      const mType = getExpenseMainType(x);
+      if (!reportFilters[mType]) return;
+      const cat = x.Category || (mType === 'expense' ? 'ค่าใช้จ่ายทั่วไป' : 'ซ่อมบำรุง');
+      if (reportFilters.excludedCategories.has(cat)) return;
+      const m = ensureMonth(x.Date);
+      if (m) m[mType] += (Number(x.Total_Cost) || 0);
+    });
 
     const months = Object.values(monthlyMap).sort((a, b) => b.ym.localeCompare(a.ym));
     const chartEl = document.getElementById('monthlyChart');
@@ -558,12 +712,25 @@
       return;
     }
 
-    const maxTotal = Math.max(...months.map(m => m.energy + m.expense), 1);
+    const anyFilterSelected = reportFilters.energy || reportFilters.service || reportFilters.expense;
+    if (!anyFilterSelected) {
+      chartEl.innerHTML = `<div class="text-center text-gray-400 text-xs py-6">กรุณาติ๊กเลือกรายการอย่างน้อย 1 หมวดหมู่ด้านบน</div>`;
+      return;
+    }
+
+    const maxTotal = Math.max(...months.map(m => m.energy + m.service + m.expense), 1);
 
     chartEl.innerHTML = months.map(m => {
-      const total = m.energy + m.expense;
+      const total = m.energy + m.service + m.expense;
       const energyPct = ((m.energy / maxTotal) * 100).toFixed(1);
+      const servicePct = ((m.service / maxTotal) * 100).toFixed(1);
       const expensePct = ((m.expense / maxTotal) * 100).toFixed(1);
+
+      const subDetails = [];
+      if (reportFilters.energy) subDetails.push(`พลังงาน: ฿${fmtMoney(m.energy)}`);
+      if (reportFilters.service) subDetails.push(`ซ่อม: ฿${fmtMoney(m.service)}`);
+      if (reportFilters.expense) subDetails.push(`ทั่วไป: ฿${fmtMoney(m.expense)}`);
+
       return `
         <div class="border-b border-gray-100 pb-2.5 last:border-none last:pb-0">
           <div class="flex justify-between items-baseline text-xs mb-1">
@@ -572,11 +739,11 @@
           </div>
           <div class="w-full h-3 bg-gray-100 rounded-full overflow-hidden flex">
             ${m.energy > 0 ? `<div style="width: ${energyPct}%" class="bg-amber-500 h-full"></div>` : ''}
-            ${m.expense > 0 ? `<div style="width: ${expensePct}%" class="bg-stone-500 h-full"></div>` : ''}
+            ${m.service > 0 ? `<div style="width: ${servicePct}%" class="bg-stone-600 h-full"></div>` : ''}
+            ${m.expense > 0 ? `<div style="width: ${expensePct}%" class="bg-sky-500 h-full"></div>` : ''}
           </div>
-          <div class="flex justify-between text-[11px] text-gray-500 mt-1">
-            <span>พลังงาน: ฿${fmtMoney(m.energy)}</span>
-            <span>ซ่อม/อื่นๆ: ฿${fmtMoney(m.expense)}</span>
+          <div class="flex flex-wrap justify-between gap-x-2 text-[11px] text-gray-500 mt-1">
+            ${subDetails.map(txt => `<span>${txt}</span>`).join('')}
           </div>
         </div>
       `;
@@ -631,7 +798,7 @@
       document.getElementById('fOdo').value = item.Odometer || '';
       const sel = document.getElementById('fEnergyType');
       if (!Array.from(sel.options).some(o => o.value === item.Energy_Type)) {
-        sel.innerHTML += `<option value="${item.Energy_Type}">${item.Energy_Type}</option>`;
+        sel.innerHTML += `<option value="${escapeHtml(item.Energy_Type)}">${escapeHtml(item.Energy_Type)}</option>`;
       }
       sel.value = item.Energy_Type;
       document.getElementById('fStation').value = item.Station || '';
@@ -756,6 +923,7 @@
       const json = await res.json();
       if (json.status === 'success') {
         editingItem = null;
+        expandedRecordId = null;
         document.getElementById('entryForm').reset();
         closeModal('addModal');
         await fetchData();
@@ -784,6 +952,7 @@
       });
       const json = await res.json();
       if (json.status === 'success') {
+        expandedRecordId = null;
         await fetchData();
       } else {
         alert('ลบไม่สำเร็จ: ' + json.message);
@@ -841,7 +1010,6 @@
     }
   }
 
-  // Drivvo Multi-section CSV Parser
   function previewDrivvoCsv(event) {
     const file = event.target.files[0];
     if (!file) return;
