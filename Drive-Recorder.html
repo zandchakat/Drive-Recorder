@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#00897B" />
+  <title>CarLog - Drivvo Clone</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #F3F4F6; -webkit-tap-highlight-color: transparent; }
+    .teal-bg { background-color: #00897B; }
+    .teal-dark { background-color: #00695C; }
+    .timeline-line { position: absolute; left: 23px; top: 0; bottom: 0; width: 3px; background: #374151; z-index: 0; }
+    .timeline-dash { position: absolute; left: 24px; top: 0; bottom: 0; width: 1px; border-left: 1px dashed #9CA3AF; z-index: 1; }
+  </style>
+</head>
+<body class="pb-24 select-none">
+
+  <!-- Top App Bar (Drivvo Teal Style) -->
+  <header class="teal-bg text-white sticky top-0 z-30 shadow-md pt-safe">
+    <div class="max-w-lg mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center font-bold text-lg">🚗</div>
+        <div>
+          <select id="vehicleSelect" onchange="renderAll()" class="bg-transparent font-semibold text-base focus:outline-none">
+            <option value="VEH-001" class="text-gray-900">Corolla Cross</option>
+          </select>
+          <div id="vehicleSub" class="text-xs text-teal-100">Toyota · 194,094 km</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="openModal('importModal')" title="Import Drivvo CSV" class="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center active:scale-95">
+          ⬇️
+        </button>
+        <button onclick="openModal('settingsModal')" title="API Settings" class="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center active:scale-95">
+          ⚙️
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-lg mx-auto px-3 pt-3">
+    <!-- Loading Banner -->
+    <div id="loadingBar" class="hidden mb-3 bg-teal-50 border border-teal-200 text-teal-800 text-xs px-3 py-2 rounded-lg flex items-center justify-between">
+      <span>กำลังซิงก์ข้อมูลกับ Google Sheets...</span>
+      <span class="animate-spin">⏳</span>
+    </div>
+
+    <!-- Tab 1: History Timeline -->
+    <div id="viewHistory" class="relative pl-12 pr-1 space-y-4">
+      <div class="timeline-line"></div>
+      <div class="timeline-dash"></div>
+      <div id="timelineContainer" class="space-y-4 relative z-10"></div>
+    </div>
+
+    <!-- Tab 2: Reports -->
+    <div id="viewReports" class="hidden space-y-3">
+      <div class="bg-white rounded-xl p-4 shadow-sm">
+        <h2 class="text-sm font-bold text-gray-500 uppercase mb-3">สรุปภาพรวม (ทั้งหมด)</h2>
+        <div class="grid grid-cols-2 gap-3" id="reportCards"></div>
+      </div>
+      <div class="bg-white rounded-xl p-4 shadow-sm">
+        <h2 class="text-sm font-bold text-gray-500 uppercase mb-3">ค่าใช้จ่ายรายเดือน (THB)</h2>
+        <div id="monthlyChart" class="space-y-2.5"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Bottom Navigation -->
+  <nav class="fixed bottom-0 inset-x-0 bg-white border-t border-gray-200 z-30">
+    <div class="max-w-lg mx-auto flex items-center justify-around h-16 relative">
+      <button onclick="switchTab('history')" id="navHistory" class="flex flex-col items-center text-teal-600 font-semibold text-xs w-1/3">
+        <span class="text-lg">☰</span>
+        <span>History</span>
+      </button>
+
+      <!-- Floating Add Button -->
+      <button onclick="openAddModal()" class="w-14 h-14 rounded-full teal-bg text-white text-3xl shadow-lg flex items-center justify-center -mt-6 border-4 border-gray-100 active:scale-95">
+        +
+      </button>
+
+      <button onclick="switchTab('reports')" id="navReports" class="flex flex-col items-center text-gray-400 font-medium text-xs w-1/3">
+        <span class="text-lg">📈</span>
+        <span>Reports</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Add Record Modal -->
+  <div id="addModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-end sm:items-center justify-center">
+    <div class="bg-white w-full max-w-lg rounded-t-2xl sm:rounded-2xl p-5 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center mb-3">
+        <h3 class="font-bold text-lg text-gray-800">เพิ่มรายการใหม่</h3>
+        <button onclick="closeModal('addModal')" class="text-gray-400 text-xl px-2">✕</button>
+      </div>
+
+      <!-- Mode Switcher -->
+      <div class="grid grid-cols-3 gap-1 bg-gray-100 p-1 rounded-lg mb-4 text-xs font-semibold">
+        <button type="button" onclick="setEntryMode('fuel')" id="modeFuel" class="py-2 rounded-md bg-white text-teal-700 shadow-sm">⛽ เติมน้ำมัน</button>
+        <button type="button" onclick="setEntryMode('ev')" id="modeEv" class="py-2 rounded-md text-gray-600">⚡ ชาร์จ EV</button>
+        <button type="button" onclick="setEntryMode('expense')" id="modeExp" class="py-2 rounded-md text-gray-600">🔧 ซ่อม/จ่าย</button>
+      </div>
+
+      <form id="entryForm" onsubmit="submitEntry(event)" class="space-y-3 text-sm">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs text-gray-500">วันที่และเวลา</label>
+            <input type="datetime-local" id="fDate" required class="w-full border rounded-lg px-3 py-2 mt-1" />
+          </div>
+          <div>
+            <label class="text-xs text-gray-500">เลขไมล์ (km)</label>
+            <input type="number" id="fOdo" required class="w-full border rounded-lg px-3 py-2 mt-1" placeholder="เช่น 194500" />
+          </div>
+        </div>
+
+        <!-- Fuel / EV Fields -->
+        <div id="energyFields" class="space-y-3">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="text-xs text-gray-500" id="lblEnergyType">ชนิดน้ำมัน</label>
+              <select id="fEnergyType" class="w-full border rounded-lg px-3 py-2 mt-1"></select>
+            </div>
+            <div>
+              <label class="text-xs text-gray-500" id="lblStation">ปั๊ม / สถานีชาร์จ</label>
+              <input type="text" id="fStation" class="w-full border rounded-lg px-3 py-2 mt-1" placeholder="เช่น PTT, PEA Volta" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="text-xs text-gray-500" id="lblUnitPrice">บาท / ลิตร</label>
+              <input type="number" step="0.01" id="fUnitPrice" oninput="calcEnergy('price')" class="w-full border rounded-lg px-2.5 py-2 mt-1" />
+            </div>
+            <div>
+              <label class="text-xs text-gray-500">ยอดรวม (บาท)</label>
+              <input type="number" step="0.01" id="fTotalCost" oninput="calcEnergy('total')" class="w-full border rounded-lg px-2.5 py-2 mt-1" />
+            </div>
+            <div>
+              <label class="text-xs text-gray-500" id="lblVolume">จำนวน (ลิตร)</label>
+              <input type="number" step="0.001" id="fVolume" oninput="calcEnergy('vol')" class="w-full border rounded-lg px-2.5 py-2 mt-1" />
+            </div>
+          </div>
+
+          <!-- EV Extra Fields -->
+          <div id="evOnlyFields" class="hidden grid grid-cols-3 gap-2">
+            <div>
+              <label class="text-xs text-gray-500">แบตเริ่ม (%)</label>
+              <input type="number" id="fBattStart" class="w-full border rounded-lg px-2.5 py-2 mt-1" placeholder="20" />
+            </div>
+            <div>
+              <label class="text-xs text-gray-500">แบตจบ (%)</label>
+              <input type="number" id="fBattEnd" class="w-full border rounded-lg px-2.5 py-2 mt-1" placeholder="80" />
+            </div>
+            <div>
+              <label class="text-xs text-gray-500">เวลา (นาที)</label>
+              <input type="number" id="fDuration" class="w-full border rounded-lg px-2.5 py-2 mt-1" placeholder="35" />
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between bg-gray-50 px-3 py-2 rounded-lg">
+            <span class="text-xs text-gray-700 font-medium">เติมเต็มถัง / ชาร์จเต็มรอบ (คำนวณอัตราสิ้นเปลือง)</span>
+            <input type="checkbox" id="fFullTank" checked class="w-5 h-5 accent-teal-600" />
+          </div>
+        </div>
+
+        <!-- Service / Expense Fields -->
+        <div id="expenseFields" class="hidden space-y-3">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="text-xs text-gray-500">ประเภท</label>
+              <select id="fRecordType" class="w-full border rounded-lg px-3 py-2 mt-1">
+                <option value="Service">Service (ซ่อมบำรุง)</option>
+                <option value="Expense">Expense (ค่าใช้จ่ายทั่วไป)</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-xs text-gray-500">หมวดหมู่ / รายการ</label>
+              <input type="text" id="fCategory" class="w-full border rounded-lg px-3 py-2 mt-1" placeholder="เช่น Maintenance, ยาง, ประกัน" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="text-xs text-gray-500">ยอดเงิน (บาท)</label>
+              <input type="number" step="0.01" id="fExpCost" class="w-full border rounded-lg px-3 py-2 mt-1" />
+            </div>
+            <div>
+              <label class="text-xs text-gray-500">ศูนย์บริการ / ร้านค้า</label>
+              <input type="text" id="fLocation" class="w-full border rounded-lg px-3 py-2 mt-1" placeholder="เช่น Toyota Buzz" />
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="text-xs text-gray-500">หมายเหตุ</label>
+          <input type="text" id="fNotes" class="w-full border rounded-lg px-3 py-2 mt-1" placeholder="รายละเอียดเพิ่มเติม (ถ้ามี)" />
+        </div>
+
+        <button type="submit" id="btnSubmit" class="w-full teal-bg text-white font-bold py-3 rounded-xl shadow active:scale-98 flex items-center justify-center gap-2">
+          <span>บันทึกลง Google Sheets</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl p-5 space-y-4">
+      <div class="flex justify-between items-center">
+        <h3 class="font-bold text-gray-800">ตั้งค่าการเชื่อมต่อ Google Sheets</h3>
+        <button onclick="closeModal('settingsModal')" class="text-gray-400">✕</button>
+      </div>
+      <div>
+        <label class="text-xs text-gray-500">Google Apps Script Web App URL</label>
+        <input type="url" id="apiUrlInput" class="w-full border rounded-lg px-3 py-2 mt-1 text-xs" placeholder="https://script.google.com/macros/s/.../exec" />
+      </div>
+      <button onclick="saveApiUrl()" class="w-full teal-bg text-white font-semibold py-2.5 rounded-xl text-sm">บันทึกและโหลดข้อมูล</button>
+    </div>
+  </div>
+
+  <!-- Import CSV Modal -->
+  <div id="importModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl p-5 space-y-4">
+      <div class="flex justify-between items-center">
+        <h3 class="font-bold text-gray-800">นำเข้าข้อมูลเก่าจาก Drivvo (CSV)</h3>
+        <button onclick="closeModal('importModal')" class="text-gray-400">✕</button>
+      </div>
+      <p class="text-xs text-gray-600">เลือกไฟล์ CSV ที่ Export จากแอป Drivvo ระบบจะแยกหมวด <code>##Refuelling</code>, <code>##Service</code>, <code>##Expense</code> ให้อัตโนมัติ</p>
+      <input type="file" id="csvFileInput" accept=".csv,.txt" onchange="previewDrivvoCsv(event)" class="text-xs w-full border p-2 rounded-lg" />
+      <div id="importPreview" class="text-xs bg-gray-50 p-3 rounded-lg hidden"></div>
+      <button onclick="uploadImportedCsv()" id="btnImport" disabled class="w-full teal-bg disabled:opacity-40 text-white font-semibold py-2.5 rounded-xl text-sm">อัปโหลดเข้า Google Sheets</button>
+    </div>
+  </div>
+
+<script>
+  let API_URL = localStorage.getItem('carlog_api_url') || '';
+  let entryMode = 'fuel';
+  let state = {
+    vehicles: [{ Vehicle_ID: 'VEH-001', Name: 'Corolla Cross', Model: 'Corolla Cross', Fuel_Type: 'ICE_Hybrid', Current_Odometer: 194094 }],
+    energyLogs: [],
+    expenses: []
+  };
+  let parsedImportData = null;
+
+  window.addEventListener('DOMContentLoaded', () => {
+    if (!API_URL) {
+      openModal('settingsModal');
+    } else {
+      document.getElementById('apiUrlInput').value = API_URL;
+      fetchData();
+    }
+  });
+
+  function saveApiUrl() {
+    const val = document.getElementById('apiUrlInput').value.trim();
+    if (!val) return alert('กรุณาใส่ Web App URL');
+    API_URL = val;
+    localStorage.setItem('carlog_api_url', API_URL);
+    closeModal('settingsModal');
+    fetchData();
+  }
+
+  async function fetchData() {
+    if (!API_URL) return;
+    document.getElementById('loadingBar').classList.remove('hidden');
+    try {
+      const res = await fetch(API_URL);
+      const json = await res.json();
+      if (json.status === 'success') {
+        state = json.data;
+        populateVehicles();
+        renderAll();
+      } else {
+        alert('Error: ' + json.message);
+      }
+    } catch (e) {
+      alert('ไม่สามารถเชื่อมต่อ API ได้ กรุณาตรวจสอบ URL และสิทธิ์ Anyone');
+    } finally {
+      document.getElementById('loadingBar').classList.add('hidden');
+    }
+  }
+
+  function populateVehicles() {
+    const sel = document.getElementById('vehicleSelect');
+    sel.innerHTML = state.vehicles.map(v => `<option value="${v.Vehicle_ID}" class="text-gray-900">${v.Name}</option>`).join('');
+  }
+
+  function renderAll() {
+    const vid = document.getElementById('vehicleSelect').value;
+    const veh = state.vehicles.find(v => v.Vehicle_ID === vid) || state.vehicles[0];
+    if (veh) {
+      document.getElementById('vehicleSub').textContent = `${veh.Model || ''} · ${Number(veh.Current_Odometer || 0).toLocaleString()} km`;
+    }
+
+    const logs = state.energyLogs.filter(x => x.Vehicle_ID === vid).map(x => ({ ...x, _kind: 'energy' }));
+    const exps = state.expenses.filter(x => x.Vehicle_ID === vid).map(x => ({ ...x, _kind: 'expense' }));
+    const merged = [...logs, ...exps].sort((a, b) => new Date(b.Date) - new Date(a.Date));
+
+    renderTimeline(merged);
+    renderReports(logs, exps);
+  }
+
+  function renderTimeline(items) {
+    const container = document.getElementById('timelineContainer');
+    if (items.length === 0) {
+      container.innerHTML = `<div class="bg-white p-6 rounded-xl text-center text-gray-400 text-sm shadow-sm">ยังไม่มีข้อมูล กดปุ่ม + ด้านล่างเพื่อเริ่มบันทึก</div>`;
+      return;
+    }
+
+    // Group by Year-Month
+    const groups = {};
+    items.forEach(item => {
+      const d = new Date(item.Date);
+      const key = isNaN(d) ? 'Unknown' : d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }).toUpperCase();
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(item);
+    });
+
+    let html = '';
+    for (const [monthLabel, list] of Object.entries(groups)) {
+      const totalSpent = list.reduce((s, x) => s + (Number(x.Total_Cost) || 0), 0);
+      const energyItems = list.filter(x => x._kind === 'energy' && Number(x.Efficiency) > 0);
+      const avgEff = energyItems.length ? (energyItems.reduce((s, x) => s + Number(x.Efficiency), 0) / energyItems.length).toFixed(3) : '-';
+      const odos = list.map(x => Number(x.Odometer)).filter(n => n > 0);
+      const dist = odos.length > 1 ? (Math.max(...odos) - Math.min(...odos)) : 0;
+
+      // Monthly Summary Card
+      html += `
+        <div class="bg-gray-200/90 border border-gray-300 rounded-xl p-3 text-xs text-gray-600 shadow-sm">
+          <div class="font-bold tracking-wider text-gray-500 mb-1">${monthLabel}</div>
+          <div class="font-semibold text-gray-800">
+            THB ${totalSpent.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            ${dist > 0 ? ` · ${dist.toLocaleString()} km` : ''}
+            ${avgEff !== '-' ? ` · ${avgEff} km/L` : ''}
+          </div>
+        </div>
+      `;
+
+      // Individual Records
+      list.forEach(item => {
+        const d = new Date(item.Date);
+        const dateStr = isNaN(d) ? item.Date : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+        const costStr = Number(item.Total_Cost || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        if (item._kind === 'energy') {
+          const isEv = String(item.Energy_Type).toLowerCase().includes('dc') || String(item.Energy_Type).toLowerCase().includes('ac');
+          const unit = isEv ? 'kWh' : 'L';
+          const effUnit = isEv ? 'km/kWh' : 'km/L';
+          const effText = Number(item.Efficiency) > 0 ? ` · ${Number(item.Efficiency).toFixed(3)} ${effUnit}` : '';
+          const volText = Number(item.Volume) > 0 ? ` · ${Number(item.Volume).toFixed(2)} ${unit}` : '';
+
+          html += `
+            <div class="relative flex items-center justify-between bg-white p-3.5 rounded-xl shadow-sm">
+              <div class="absolute -left-11 w-9 h-9 rounded-full ${isEv ? 'bg-emerald-500' : 'bg-amber-500'} text-white flex items-center justify-center shadow text-sm">
+                ${isEv ? '⚡' : '⛽'}
+              </div>
+              <div>
+                <div class="font-bold text-gray-800 text-sm">${item.Energy_Type}</div>
+                <div class="text-xs text-gray-500 mt-0.5">${Number(item.Odometer).toLocaleString()} km${effText}${volText}</div>
+              </div>
+              <div class="text-right">
+                <div class="font-bold text-gray-900 text-sm">THB ${costStr}</div>
+                <div class="text-xs text-gray-400 mt-0.5">${dateStr}</div>
+              </div>
+            </div>
+          `;
+        } else {
+          html += `
+            <div class="relative flex items-center justify-between bg-white p-3.5 rounded-xl shadow-sm">
+              <div class="absolute -left-11 w-9 h-9 rounded-full bg-stone-600 text-white flex items-center justify-center shadow text-sm">
+                🔧
+              </div>
+              <div>
+                <div class="font-bold text-gray-800 text-sm">${item.Category}</div>
+                <div class="text-xs text-gray-500 mt-0.5">${Number(item.Odometer).toLocaleString()} km ${item.Location ? '· ' + item.Location : ''}</div>
+              </div>
+              <div class="text-right">
+                <div class="font-bold text-gray-900 text-sm">THB ${costStr}</div>
+                <div class="text-xs text-gray-400 mt-0.5">${dateStr}</div>
+              </div>
+            </div>
+          `;
+        }
+      });
+    }
+    container.innerHTML = html;
+  }
+
+  function renderReports(logs, exps) {
+    const fuelSum = logs.reduce((s, x) => s + (Number(x.Total_Cost) || 0), 0);
+    const expSum = exps.reduce((s, x) => s + (Number(x.Total_Cost) || 0), 0);
+    const validEffs = logs.map(x => Number(x.Efficiency)).filter(n => n > 0);
+    const avgEff = validEffs.length ? (validEffs.reduce((a, b) => a + b, 0) / validEffs.length).toFixed(2) : '0.00';
+    const validCostKm = logs.map(x => Number(x.Cost_Per_Km)).filter(n => n > 0);
+    const avgCostKm = validCostKm.length ? (validCostKm.reduce((a, b) => a + b, 0) / validCostKm.length).toFixed(2) : '0.00';
+
+    document.getElementById('reportCards').innerHTML = `
+      <div class="bg-amber-50 p-3 rounded-xl">
+        <div class="text-xs text-amber-700">ค่าพลังงานรวม</div>
+        <div class="font-bold text-base text-gray-900 mt-1">฿${fuelSum.toLocaleString()}</div>
+      </div>
+      <div class="bg-stone-100 p-3 rounded-xl">
+        <div class="text-xs text-stone-700">ค่าซ่อม/อื่นๆ รวม</div>
+        <div class="font-bold text-base text-gray-900 mt-1">฿${expSum.toLocaleString()}</div>
+      </div>
+      <div class="bg-teal-50 p-3 rounded-xl">
+        <div class="text-xs text-teal-700">อัตราสิ้นเปลืองเฉลี่ย</div>
+        <div class="font-bold text-base text-teal-900 mt-1">${avgEff} km/L</div>
+      </div>
+      <div class="bg-blue-50 p-3 rounded-xl">
+        <div class="text-xs text-blue-700">ต้นทุนพลังงานเฉลี่ย</div>
+        <div class="font-bold text-base text-blue-900 mt-1">฿${avgCostKm} / กม.</div>
+      </div>
+    `;
+  }
+
+  function switchTab(tab) {
+    document.getElementById('viewHistory').classList.toggle('hidden', tab !== 'history');
+    document.getElementById('viewReports').classList.toggle('hidden', tab !== 'reports');
+    document.getElementById('navHistory').className = tab === 'history' ? 'flex flex-col items-center text-teal-600 font-semibold text-xs w-1/3' : 'flex flex-col items-center text-gray-400 font-medium text-xs w-1/3';
+    document.getElementById('navReports').className = tab === 'reports' ? 'flex flex-col items-center text-teal-600 font-semibold text-xs w-1/3' : 'flex flex-col items-center text-gray-400 font-medium text-xs w-1/3';
+  }
+
+  function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+  function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+  function openAddModal() {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    document.getElementById('fDate').value = now.toISOString().slice(0, 16);
+    setEntryMode('fuel');
+    openModal('addModal');
+  }
+
+  function setEntryMode(mode) {
+    entryMode = mode;
+    ['modeFuel', 'modeEv', 'modeExp'].forEach(id => {
+      document.getElementById(id).className = 'py-2 rounded-md text-gray-600';
+    });
+    const activeId = mode === 'fuel' ? 'modeFuel' : mode === 'ev' ? 'modeEv' : 'modeExp';
+    document.getElementById(activeId).className = 'py-2 rounded-md bg-white text-teal-700 shadow-sm';
+
+    document.getElementById('energyFields').classList.toggle('hidden', mode === 'expense');
+    document.getElementById('expenseFields').classList.toggle('hidden', mode !== 'expense');
+    document.getElementById('evOnlyFields').classList.toggle('hidden', mode !== 'ev');
+
+    if (mode === 'fuel') {
+      document.getElementById('lblEnergyType').textContent = 'ชนิดน้ำมัน';
+      document.getElementById('fEnergyType').innerHTML = ['Gasohal 95', 'Gasohal 91', 'E20', 'Diesel B7', 'Premium Diesel'].map(x => `<option>${x}</option>`).join('');
+      document.getElementById('lblUnitPrice').textContent = 'บาท / ลิตร';
+      document.getElementById('lblVolume').textContent = 'จำนวน (ลิตร)';
+    } else if (mode === 'ev') {
+      document.getElementById('lblEnergyType').textContent = 'ประเภทหัวชาร์จ';
+      document.getElementById('fEnergyType').innerHTML = ['DC Fast Charge', 'AC Home Charger', 'AC Destination'].map(x => `<option>${x}</option>`).join('');
+      document.getElementById('lblUnitPrice').textContent = 'บาท / kWh';
+      document.getElementById('lblVolume').textContent = 'พลังงาน (kWh)';
+    }
+  }
+
+  function calcEnergy(changed) {
+    const p = parseFloat(document.getElementById('fUnitPrice').value);
+    const t = parseFloat(document.getElementById('fTotalCost').value);
+    const v = parseFloat(document.getElementById('fVolume').value);
+    if (changed === 'total' && p > 0 && t > 0) {
+      document.getElementById('fVolume').value = (t / p).toFixed(3);
+    } else if (changed === 'price' && p > 0 && t > 0) {
+      document.getElementById('fVolume').value = (t / p).toFixed(3);
+    } else if (changed === 'vol' && p > 0 && v > 0) {
+      document.getElementById('fTotalCost').value = (p * v).toFixed(2);
+    }
+  }
+
+  async function submitEntry(e) {
+    e.preventDefault();
+    if (!API_URL) return alert('กรุณาตั้งค่า Web App URL ก่อน');
+    const btn = document.getElementById('btnSubmit');
+    btn.disabled = true;
+    btn.innerHTML = `<span class="animate-spin">⏳</span> <span>กำลังบันทึก...</span>`;
+
+    const vid = document.getElementById('vehicleSelect').value;
+    const dateVal = document.getElementById('fDate').value.replace('T', ' ') + ':00';
+    const odo = document.getElementById('fOdo').value;
+    const notes = document.getElementById('fNotes').value;
+
+    let payload;
+    if (entryMode === 'expense') {
+      payload = {
+        action: 'addExpense',
+        data: {
+          Vehicle_ID: vid,
+          Record_Type: document.getElementById('fRecordType').value,
+          Date: dateVal,
+          Odometer: odo,
+          Category: document.getElementById('fCategory').value,
+          Total_Cost: document.getElementById('fExpCost').value,
+          Location: document.getElementById('fLocation').value,
+          Notes: notes
+        }
+      };
+    } else {
+      payload = {
+        action: 'addEnergyLog',
+        data: {
+          Vehicle_ID: vid,
+          Date: dateVal,
+          Odometer: odo,
+          Energy_Type: document.getElementById('fEnergyType').value,
+          Unit_Price: document.getElementById('fUnitPrice').value,
+          Total_Cost: document.getElementById('fTotalCost').value,
+          Volume: document.getElementById('fVolume').value,
+          Is_Full_Tank: document.getElementById('fFullTank').checked ? 'Yes' : 'No',
+          Station: document.getElementById('fStation').value,
+          Batt_Start: document.getElementById('fBattStart').value,
+          Batt_End: document.getElementById('fBattEnd').value,
+          Duration_Min: document.getElementById('fDuration').value,
+          Notes: notes
+        }
+      };
+    }
+
+    try {
+      // ใช้ text/plain เพื่อเลี่ยง CORS Preflight บน iPhone Safari
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      if (json.status === 'success') {
+        document.getElementById('entryForm').reset();
+        closeModal('addModal');
+        await fetchData();
+      } else {
+        alert('บันทึกไม่สำเร็จ: ' + json.message);
+      }
+    } catch (err) {
+      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = `<span>บันทึกลง Google Sheets</span>`;
+    }
+  }
+
+  // Drivvo Multi-section CSV Parser
+  function previewDrivvoCsv(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target.result;
+      const lines = text.split(/\r?\n/).filter(l => l.trim() !== '');
+      let section = '';
+      let headers = [];
+      const vid = document.getElementById('vehicleSelect').value;
+      const energyLogs = [];
+      const expenses = [];
+
+      lines.forEach(line => {
+        if (line.startsWith('##')) {
+          section = line.replace(/^##/, '').trim();
+          headers = [];
+          return;
+        }
+        const delim = (line.split('\t').length > line.split(',').length) ? '\t' : ',';
+        const cols = parseDelimitedLine(line, delim);
+        if (headers.length === 0) {
+          headers = cols.map(h => h.trim());
+          return;
+        }
+        const row = {};
+        headers.forEach((h, i) => row[h] = (cols[i] || '').trim());
+
+        if (section === 'Refuelling' && row['Odometer (km)']) {
+          energyLogs.push({
+            Vehicle_ID: vid,
+            Date: row['Date'],
+            Odometer: row['Odometer (km)'],
+            Energy_Type: row['Fuel'] || row['Charging type'] || 'Gasohal 95',
+            Unit_Price: row['Price / L'],
+            Total_Cost: row['Total cost'],
+            Volume: row['Volume'],
+            Is_Full_Tank: row['Filled tank completely'] || 'Yes',
+            Efficiency: row['Fuel efficiency (km/L)'] || 0,
+            Cost_Per_Km: 0,
+            Station: row['Gas station'] || '',
+            Batt_Start: row['Battery start (%)'] || 0,
+            Batt_End: row['Battery end (%)'] || 0,
+            Duration_Min: row['Duration (min)'] || 0,
+            Notes: row['Notes'] || ''
+          });
+        } else if ((section === 'Service' || section === 'Expense') && row['Odometer (km)']) {
+          expenses.push({
+            Vehicle_ID: vid,
+            Record_Type: section,
+            Date: row['Date'],
+            Odometer: row['Odometer (km)'],
+            Category: row['Type of service'] || row['Type of expense'] || row['Title'] || 'Maintenance',
+            Total_Cost: row['Total cost'],
+            Location: row['Service location'] || row['Expense location'] || '',
+            Notes: row['Notes'] || ''
+          });
+        }
+      });
+
+      // เรียงจากเก่าไปใหม่ก่อนนำเข้า
+      energyLogs.reverse();
+      expenses.reverse();
+      parsedImportData = { energyLogs, expenses };
+
+      const prev = document.getElementById('importPreview');
+      prev.classList.remove('hidden');
+      prev.innerHTML = `พบข้อมูลพร้อมนำเข้า:<br>• เติมน้ำมัน/ชาร์จไฟ: <b>${energyLogs.length}</b> รายการ<br>• ซ่อมบำรุง/ค่าใช้จ่าย: <b>${expenses.length}</b> รายการ`;
+      document.getElementById('btnImport').disabled = false;
+    };
+    reader.readAsText(file);
+  }
+
+  function parseDelimitedLine(line, delim) {
+    if (delim === '\t') return line.split('\t');
+    const result = [];
+    let cur = '', inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') inQuotes = !inQuotes;
+      else if (ch === ',' && !inQuotes) { result.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    result.push(cur);
+    return result;
+  }
+
+  async function uploadImportedCsv() {
+    if (!API_URL || !parsedImportData) return;
+    const btn = document.getElementById('btnImport');
+    btn.disabled = true;
+    btn.textContent = 'กำลังอัปโหลด...';
+    try {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'importDrivvoBatch', data: parsedImportData })
+      });
+      const json = await res.json();
+      if (json.status === 'success') {
+        alert(`นำเข้าสำเร็จทั้งหมด ${json.imported} รายการ!`);
+        closeModal('importModal');
+        await fetchData();
+      } else {
+        alert('Error: ' + json.message);
+      }
+    } catch (e) {
+      alert('อัปโหลดไม่สำเร็จ');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'อัปโหลดเข้า Google Sheets';
+    }
+  }
+</script>
+</body>
+</html>
